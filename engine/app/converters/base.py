@@ -47,16 +47,40 @@ METADATA_OPTION = Option(
 )
 
 
-def safe_stem(name: str) -> str:
+def _split_name(name: str) -> tuple[str, str]:
+    """A file name as (stem, extension), knowing that .tar.gz is one extension."""
     stem = Path(name).name
     for ext in sorted(
         (e for f in formats.all_formats() for e in f.extensions), key=len, reverse=True
     ):
         if stem.lower().endswith(ext):
-            stem = stem[: -len(ext)]
-            break
-    stem = _UNSAFE.sub("_", stem).strip(" .")
+            return stem[: -len(ext)], stem[-len(ext):]
+    return stem, ""
+
+
+def safe_stem(name: str) -> str:
+    stem = _UNSAFE.sub("_", _split_name(name)[0]).strip(" .")
     return stem or "output"
+
+
+def distinct_names(names: list[str]) -> list[str]:
+    """The same names, numbered where two would lead to the same output name.
+
+    Compared without the extension, since a.png and a.bmp both become a.webp, and
+    without case, since macOS and Windows treat A and a as one file.
+    """
+    stems = [safe_stem(name).casefold() for name in names]
+    originals, taken, result = set(stems), set(), []
+    for name, stem in zip(names, stems):
+        if stem in taken:
+            counter = 2
+            while (numbered := f"{stem} ({counter})") in taken or numbered in originals:
+                counter += 1
+            name = f"{safe_stem(name)} ({counter}){_split_name(name)[1]}"
+            stem = numbered
+        taken.add(stem)
+        result.append(name)
+    return result
 
 
 def resolve_name(
@@ -99,9 +123,13 @@ def target_path(
     name = resolve_name(ctx, source_name, target, index=index, suffix=suffix)
     path = ctx.outdir / name
     policy = str(ctx.option("on_conflict", "number"))
-    if not path.exists() or policy == "overwrite":
+    # Whether a file exists says nothing about the others in this batch, which are
+    # running now and have not written theirs yet. "Overwrite" is about what was
+    # there before, never about replacing another file from the same batch.
+    mine = ctx.claim(path)
+    if mine and (not path.exists() or policy == "overwrite"):
         return path
-    if policy == "skip":
+    if mine and policy == "skip":
         ctx.note(
             "An existing file was kept",
             f"{name} already exists in the output folder and was left untouched.",
@@ -109,7 +137,7 @@ def target_path(
         return path
     stem, dot, ext = name.rpartition(".")
     counter = 2
-    while path.exists():
+    while path.exists() or not ctx.claim(path):
         path = ctx.outdir / f"{stem} ({counter}){dot}{ext}"
         counter += 1
     return path

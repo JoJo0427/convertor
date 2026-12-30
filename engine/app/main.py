@@ -853,7 +853,10 @@ async def download_all(job_id: str):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for output in outputs:
-            archive.write(output.path, arcname=output.name)
+            # With its folder: files from two archives may share a name, and a zip
+            # holding two entries of one name unpacks to a single file.
+            archive.write(output.path, arcname=str(
+                output.path.resolve().relative_to(job.output_dir.resolve())))
     buffer.seek(0)
     return StreamingResponse(
         buffer, media_type="application/zip",

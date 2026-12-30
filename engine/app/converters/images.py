@@ -537,6 +537,7 @@ async def _render_vector(ctx: RunContext) -> list[Path]:
                 inner = RunContext(
                     inputs=[staged_input], target=ctx.target, options=ctx.options,
                     workdir=ctx.workdir, outdir=ctx.outdir, progress=ctx.progress,
+                    claims=ctx.claims, owner=ctx.owner,
                 )
                 produced = await _convert_images(inner)
                 ctx.warnings.extend(inner.warnings)
@@ -582,6 +583,7 @@ async def _render_vector(ctx: RunContext) -> list[Path]:
                 inner = RunContext(
                     inputs=[staged_input], target=ctx.target, options=ctx.options,
                     workdir=ctx.workdir, outdir=ctx.outdir, progress=ctx.progress,
+                    claims=ctx.claims, owner=ctx.owner,
                 )
                 # Use what the inner conversion actually wrote. Calling
                 # target_path again would allocate a *new* name, because the

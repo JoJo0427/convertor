@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config, db, formats, machine, registry
+from .converters.base import distinct_names
 from .errors import ConversionError
 from .registry import InputFile, Route, RunContext
 
@@ -59,6 +60,9 @@ class JobItem:
     id: str
     label: str
     input_ids: list[str]
+    # What outputs are named after: the file's own name, numbered if another file
+    # in the batch would produce the same one.
+    source_name: str | None = None
     status: str = QUEUED
     progress: float = 0.0
     message: str = "Waiting"
@@ -103,6 +107,7 @@ class Job:
     # not in the registry to be found again. It also queues separately: a batch of
     # long encodes must not hold up a two-second image conversion.
     pinned: bool = False
+    claims: dict[str, str] = field(default_factory=dict, repr=False)
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     status: str = QUEUED
@@ -302,12 +307,13 @@ async def create(
             input_ids=[i.id for i in inputs],
         ))
     else:
-        for item in inputs:
+        names = distinct_names([i.name for i in inputs])
+        for item, source_name in zip(inputs, names):
             # A file the route cannot serve is marked, never silently dropped.
             item_route = pinned_route or registry.find_route(
                 item.format_id, target, cardinality=cardinality)
             entry = JobItem(id=uuid.uuid4().hex[:8], label=item.name,
-                            input_ids=[item.id])
+                            input_ids=[item.id], source_name=source_name)
             if item_route is None:
                 entry.status = SKIPPED
                 entry.progress = 1.0
@@ -369,6 +375,14 @@ async def _run_item(job: Job, item: JobItem) -> None:
             else registry.require_route(source, job.target, cardinality=job.cardinality)
         )
 
+        if item.source_name:
+            inputs[0].name = item.source_name
+        # A folder of its own. Converters use fixed names for their scratch files,
+        # so files sharing one read each other's: a batch of letters came out with
+        # their contents swapped, and every one of them reported success.
+        workdir = job.workdir / item.id
+        workdir.mkdir(parents=True, exist_ok=True)
+
         current_inputs = inputs
         step_count = len(route.steps)
         for step_index, step in enumerate(route.steps):
@@ -379,7 +393,7 @@ async def _run_item(job: Job, item: JobItem) -> None:
 
             step_out = (
                 job.output_dir if step_index == step_count - 1
-                else job.workdir / f"step-{step_index}-{item.id}"
+                else workdir / f"step-{step_index}"
             )
             step_out.mkdir(parents=True, exist_ok=True)
 
@@ -387,9 +401,11 @@ async def _run_item(job: Job, item: JobItem) -> None:
                 inputs=current_inputs,
                 target=step.target,
                 options=job.options,
-                workdir=job.workdir,
+                workdir=workdir,
                 outdir=step_out,
                 progress=step_progress,
+                claims=job.claims,
+                owner=item.id,
             )
             produced = await step.converter.run(ctx)
             item.warnings.extend(ctx.warnings)

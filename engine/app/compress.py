@@ -547,9 +547,6 @@ async def _run(ctx: RunContext) -> list[Path]:
     # FFmpeg runs inside the work folder, so relative paths would stop resolving.
     path = item.path.resolve()
     out = target_path(ctx, item.name, "mp4", suffix="-compressed").resolve()
-    # Taken at once: two files in a batch can share a name, and the second would
-    # otherwise be handed the same path before the first had written anything.
-    out.touch()
     stats = f"pass-{uuid.uuid4().hex[:8]}"
     limit = plan["limitBytes"]
     video_kbps = plan["selected"]["videoKbps"]

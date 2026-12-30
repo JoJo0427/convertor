@@ -914,3 +914,14 @@ a minute) and `cd web && npm test`. By hand:
 - Leave the page during a run and come back: progress, list and settings are still there.
 - Run a compression again from History: the size limit still applies. It must not become an ordinary MP4 conversion.
 - `engine/app/compress.py` must not import `converters.media` at module level. It would load before FFmpeg is probed, and every media conversion would report no encoders.
+
+## Batch isolation (2026-12-31)
+
+Automated: `desktop/runtime/bin/python3 tests/test_batch_isolation.py`.
+
+Files in a batch run at the same time and used to share one work folder, where
+converters keep scratch files under fixed names. Files came out holding each
+other's contents, or two of one name were written to a single output, and the job
+still said "completed". Each file now has its own work folder, a name unique in its
+batch, and a claim on its output path. A converter may use any name it likes inside
+`ctx.workdir`, but must get output names from `target_path` or `safe_stem(item.name)`.

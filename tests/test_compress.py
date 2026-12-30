@@ -172,7 +172,7 @@ class Encoding(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(video["codec_tag_string"],
                                  "hvc1" if codec == "h265" else "avc1")
                 self.assertAlmostEqual(float(probe(out.path)["format"]["duration"]), 8, delta=0.2)
-                self.assertEqual(list(job.workdir.glob("pass-*")), [])
+                self.assertEqual(list(job.workdir.rglob("pass-*")), [])
 
     async def test_an_overshoot_is_measured_and_corrected(self):
         file_id = await self.add()
