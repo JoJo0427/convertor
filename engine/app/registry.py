@@ -105,6 +105,13 @@ class RunContext:
     progress: Callable[[float, str], None]
     # Converters append plain-language warnings here as they discover them.
     warnings: list[dict] = field(default_factory=list)
+    # Output paths taken so far, shared by every file in the job, and who took them.
+    claims: dict[str, str] = field(default_factory=dict)
+    owner: str = ""
+
+    def claim(self, path: Path) -> bool:
+        """Take an output path. False if another file in this job already has it."""
+        return self.claims.setdefault(str(path).casefold(), self.owner) == self.owner
 
     def warn(self, title: str, detail: str) -> None:
         self.warnings.append({"level": "warning", "title": title, "detail": detail})

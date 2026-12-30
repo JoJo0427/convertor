@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import re
 import shlex
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Sequence
 
@@ -478,12 +480,24 @@ def plan(inputs: Sequence[InputFile], target: str, options: dict) -> list[dict]:
 async def _run_ffmpeg(
     ctx: RunContext, item: InputFile, args: list[str],
     duration: float, base: float, span: float,
+    cwd: Path | None = None, background: bool = False,
 ) -> tuple[int, str]:
-    """Run FFmpeg, translating its progress output into job progress."""
+    """Run FFmpeg, translating its progress output into job progress.
+
+    `background` gives way to whatever else the computer is doing.
+    """
     cmd = [engines.binary_for("ffmpeg"), "-hide_banner", "-loglevel", "error",
            "-progress", "pipe:1", *args]
+    extra: dict = {}
+    if background and hasattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS"):  # Windows
+        extra["creationflags"] = (subprocess.BELOW_NORMAL_PRIORITY_CLASS
+                                  | subprocess.CREATE_NO_WINDOW)
+    elif background and (nice := shutil.which("nice")):
+        # nice replaces itself with FFmpeg, so killing the process still works.
+        cmd = [nice, "-n", "10", *cmd]
     proc = await asyncio.create_subprocess_exec(
-        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        cwd=cwd, **extra,
     )
 
     # Both pipes are drained here directly. communicate() would read them too,
@@ -492,13 +506,16 @@ async def _run_ffmpeg(
 
     async def read_progress() -> None:
         assert proc.stdout is not None
+        seconds = 0.0
         async for raw in proc.stdout:
             line = raw.decode("utf-8", "replace").strip()
             if line.startswith("out_time_ms=") and duration > 0:
                 try:
                     seconds = int(line.split("=", 1)[1]) / 1_000_000
                 except ValueError:
-                    continue
+                    # "N/A" while an encoder is still filling its first buffer.
+                    # Reporting the old position is what lets a cancel be noticed.
+                    pass
                 fraction = min(0.99, seconds / duration)
                 ctx.progress(base + fraction * span,
                              f"{item.name} — {int(fraction * 100)}%")
@@ -510,6 +527,13 @@ async def _run_ffmpeg(
 
     try:
         await asyncio.gather(read_progress(), read_errors())
+    except BaseException:
+        # Cancelling arrives here as an exception out of ctx.progress. Waiting
+        # without killing first meant a cancelled encode ran to the end, or hung
+        # for good once the pipe nobody was reading any more filled up.
+        if proc.returncode is None:
+            proc.kill()
+        raise
     finally:
         await proc.wait()
 

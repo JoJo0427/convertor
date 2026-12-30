@@ -9,6 +9,7 @@ import { Icons, Kbd, Spinner } from "./ui";
 
 const NAV = [
   { href: "/", label: "Convert" },
+  { href: "/compress", label: "Compress" },
   { href: "/download", label: "Media downloader" },
   { href: "/tools", label: "Values" },
   { href: "/formats", label: "Formats" },
@@ -313,7 +314,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main id="main" className="min-h-0 flex-1 bg-[var(--canvas)]">
+      {/* The body never scrolls, so a page taller than the window has to scroll
+          here. The workspace fits itself to this height and is unaffected. */}
+      <main id="main" className="min-h-0 flex-1 overflow-y-auto bg-[var(--canvas)]">
         {children}
       </main>
     </div>

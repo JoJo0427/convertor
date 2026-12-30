@@ -98,7 +98,7 @@ function Row({
               {settings.map(([key, value]) => (
                 <div key={key} className="flex justify-between gap-2">
                   <dt className="t-micro text-[var(--ink-faint)]">{key}</dt>
-                  <dd className="mono truncate">{String(value)}</dd>
+                  <dd className="mono truncate">{typeof value === "object" ? Object.values(value as object).join(" ") : String(value)}</dd>
                 </div>
               ))}
             </dl>

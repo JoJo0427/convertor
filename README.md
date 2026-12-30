@@ -87,6 +87,23 @@ conversion action stays at the bottom, with an expandable plan and results panel
 Results include input/output sizes, expandable output lists, and side-by-side
 previews for browser-supported image conversions.
 
+## Compressing video to a size
+
+**Compress** makes videos fit under a limit: WhatsApp (16 MB), Email (18 MB, which
+is what a 25 MB mailbox really accepts), Discord (10 MB), Slack (100 MB), or a size
+or bitrate of your own. Choose the resolution, H.264 or H.265, and whether to keep
+the sound; each resolution says beforehand whether it will look clean, good, soft or
+blocky at that size. **Auto** picks the largest picture that still looks good.
+
+Encoding is two-pass, and the finished file is measured rather than assumed: if it
+lands over the limit it is encoded again with fewer bits, and if it still does not
+fit, the result says so.
+
+Several videos can be added at once and share the same settings. How many run in
+parallel depends on the computer: one per four CPU cores, never more than the
+conversion limit in Settings, and never more than a quarter of the memory between
+them. They run at low priority, so the computer stays usable meanwhile.
+
 ## What the workspace shows you before it runs
 
 - **What each file actually is**, read from its bytes rather than its extension —
@@ -281,6 +298,8 @@ engine/            FastAPI conversion service (never exposed to the host)
     detect.py        identifies files by content, gathers metadata and previews
     registry.py      converters, route planning, recommendations, warnings
     jobs.py          execution, progress, cancel, retry, live event stream
+    compress.py      fitting a video under a size limit: planning, two-pass encode
+    machine.py       how many heavy encodes this computer can take at once
     converters/      one module per capability
 web/               Next.js workspace, the only container with an open port
 docker-compose.yml

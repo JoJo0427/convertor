@@ -1,5 +1,8 @@
 import type {
   EngineError,
+  CompressEntry,
+  CompressOverview,
+  CompressRequest,
   FormatDetail,
   FormatSummary,
   HistoryEntry,
@@ -189,6 +192,11 @@ export const api = {
     request<{ pack: Pack; job: PackJob | null }>(`/api/packs/${id}/cancel`, json({})),
   removePack: (id: string) =>
     request<{ pack: Pack }>(`/api/packs/${id}`, { method: "DELETE" }),
+
+  compression: () => request<CompressOverview>("/api/compress"),
+  planCompression: (body: CompressRequest) =>
+    request<{ files: CompressEntry[] }>("/api/compress/plan", json(body)),
+  startCompression: (body: CompressRequest) => request<Job>("/api/compress", json(body)),
 
   downloads: () => request<DownloadOverview>("/api/download"),
   probeDownload: (url: string) => request<DownloadProbe>("/api/download/probe", json({ url })),

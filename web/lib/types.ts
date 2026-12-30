@@ -450,3 +450,79 @@ export interface RateConversion {
   stale: boolean;
   currencies: string[];
 }
+
+/* --------------------------------------------------------------- compression */
+
+export interface CompressOverview {
+  available: boolean;
+  reason: string;
+  targets: { id: string; label: string; megabytes: number; detail: string; note?: string }[];
+  codecs: { id: "h264" | "h265"; label: string; detail: string; available: boolean }[];
+  /** How many videos this computer works on at once. */
+  parallel: number;
+}
+
+export type CompressTarget =
+  | { kind: "size"; megabytes: number }
+  | { kind: "bitrate"; videoKbps: number };
+
+export interface CompressRequest {
+  fileIds: string[];
+  target: CompressTarget;
+  resolution: string;
+  codec: "h264" | "h265";
+  keepAudio: boolean;
+}
+
+export interface CompressSource {
+  name: string;
+  size: number;
+  duration: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string;
+  videoKbps: number | null;
+  audioCodec: string | null;
+  audioKbps: number | null;
+  audioChannels: number | null;
+  sampleRate: number | null;
+  hdr: boolean;
+}
+
+export type CompressQuality = "close" | "fair" | "soft" | "poor";
+
+export interface CompressResolution {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  fps: number;
+  quality: CompressQuality;
+}
+
+export interface CompressPlan {
+  source: CompressSource;
+  status: "ready" | "already_fits" | "impossible";
+  limitBytes: number | null;
+  estimatedBytes: number;
+  resolutions: CompressResolution[];
+  autoResolution: string;
+  selected: {
+    width: number;
+    height: number;
+    fps: number;
+    videoKbps: number;
+    audioKbps: number | null;
+    quality: CompressQuality;
+  };
+  smallestMegabytes: number | null;
+  notices: Notice[];
+}
+
+/** One file of a batch: its plan, or why it cannot have one. */
+export interface CompressEntry {
+  fileId: string;
+  plan: CompressPlan | null;
+  error: EngineError | null;
+}
