@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import config, db, formats, registry
+from . import config, db, formats, machine, registry
 from .errors import ConversionError
 from .registry import InputFile, Route, RunContext
 
@@ -99,6 +99,10 @@ class Job:
     workdir: Path
     input_names: list[str]
     cardinality: str | None = None
+    # Compression hands its route over rather than having it looked up, and it is
+    # not in the registry to be found again. It also queues separately: a batch of
+    # long encodes must not hold up a two-second image conversion.
+    pinned: bool = False
     created_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     status: str = QUEUED
@@ -178,24 +182,17 @@ class Job:
 
 
 _JOBS: dict[str, Job] = {}
-_WORKER_SEMAPHORE: asyncio.Semaphore | None = None
-_WORKER_SEMAPHORE_LIMIT: int | None = None
-_WORKER_SEMAPHORE_LOOP: asyncio.AbstractEventLoop | None = None
+_SEMAPHORES: dict[str, tuple[int, asyncio.AbstractEventLoop, asyncio.Semaphore]] = {}
 _FINISHED_JOB_LIMIT = 50
 
 
-def _worker_semaphore() -> asyncio.Semaphore:
-    global _WORKER_SEMAPHORE
-    global _WORKER_SEMAPHORE_LIMIT
-    global _WORKER_SEMAPHORE_LOOP
-
-    limit = config.worker_concurrency()
+def _semaphore(name: str, limit: int) -> asyncio.Semaphore:
+    """One process-wide limiter per kind of work, rebuilt if its limit changes."""
     loop = asyncio.get_running_loop()
-    if _WORKER_SEMAPHORE_LIMIT != limit or _WORKER_SEMAPHORE_LOOP is not loop:
-        _WORKER_SEMAPHORE = asyncio.Semaphore(limit)
-        _WORKER_SEMAPHORE_LIMIT = limit
-        _WORKER_SEMAPHORE_LOOP = loop
-    return _WORKER_SEMAPHORE
+    known = _SEMAPHORES.get(name)
+    if known is None or known[0] != limit or known[1] is not loop:
+        known = _SEMAPHORES[name] = (limit, loop, asyncio.Semaphore(limit))
+    return known[2]
 
 
 def _prune_finished_jobs() -> None:
@@ -251,6 +248,7 @@ async def create(
     mode: str = "each",
     options: dict | None = None,
     preset: str | None = None,
+    pinned_route: Route | None = None,
 ) -> Job:
     inputs = await _resolve_inputs(file_ids)
     if not inputs:
@@ -263,7 +261,7 @@ async def create(
 
     source_formats = [i.format_id for i in inputs]
     cardinality = registry.cardinality_for_mode(mode)
-    route = registry.resolve_route(source_formats, target, mode)
+    route = pinned_route or registry.resolve_route(source_formats, target, mode)
     if route is None:
         distinct = sorted({formats.label(f) for f in source_formats})
         raise ConversionError(
@@ -306,8 +304,8 @@ async def create(
     else:
         for item in inputs:
             # A file the route cannot serve is marked, never silently dropped.
-            item_route = registry.find_route(item.format_id, target,
-                                             cardinality=cardinality)
+            item_route = pinned_route or registry.find_route(
+                item.format_id, target, cardinality=cardinality)
             entry = JobItem(id=uuid.uuid4().hex[:8], label=item.name,
                             input_ids=[item.id])
             if item_route is None:
@@ -328,6 +326,7 @@ async def create(
         id=job_id, target=target, mode=mode, options=options or {}, preset=preset,
         route=route, items=items, output_dir=output_dir, workdir=workdir,
         input_names=[i.name for i in inputs], cardinality=cardinality,
+        pinned=pinned_route is not None,
     )
     _JOBS[job_id] = job
     return job
@@ -366,7 +365,7 @@ async def _run_item(job: Job, item: JobItem) -> None:
         inputs = await _resolve_inputs(item.input_ids)
         source = inputs[0].format_id
         route = (
-            job.route if job.mode == "combined"
+            job.route if job.pinned or job.mode == "combined"
             else registry.require_route(source, job.target, cardinality=job.cardinality)
         )
 
@@ -450,7 +449,10 @@ async def _run(job: Job) -> None:
     job.status = RUNNING
     job.emit()
 
-    semaphore = _worker_semaphore()
+    semaphore = (
+        _semaphore("video", machine.video_slots()) if job.pinned
+        else _semaphore("convert", config.worker_concurrency())
+    )
 
     async def guarded(item: JobItem) -> None:
         async with semaphore:

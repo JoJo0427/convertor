@@ -7,7 +7,9 @@ import type { OutputFile } from "@/lib/types";
 import { Button, Icons } from "./ui";
 
 /** Keep the workspace mounted: media must never replace the app's webview. */
-export function OutputPreview({ output, onClose }: { output: OutputFile; onClose: () => void }) {
+export function OutputPreview({ output, onClose, backLabel = "Back to conversion" }: {
+  output: OutputFile; onClose: () => void; backLabel?: string;
+}) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [failed, setFailed] = useState(false);
   const [fileError, setFileError] = useState(false);
@@ -28,7 +30,7 @@ export function OutputPreview({ output, onClose }: { output: OutputFile; onClose
       onClose={onClose}
       onKeyDown={(event) => event.stopPropagation()}>
       <header className="flex flex-none flex-wrap items-center gap-3 border-b border-[var(--line)] p-3">
-        <Button autoFocus onClick={() => dialogRef.current?.close()}>Back to conversion</Button>
+        <Button autoFocus onClick={() => dialogRef.current?.close()}>{backLabel}</Button>
         <h2 className="t-strong min-w-0 flex-1 truncate" title={output.name}>{output.name}</h2>
         {isDesktop() ? (
           <Button onClick={async () => setFileError(!(await reveal(output.path)))}>
@@ -52,7 +54,7 @@ export function OutputPreview({ output, onClose }: { output: OutputFile; onClose
           <iframe src={url} title={output.name} sandbox="" />
         )}
       </div>
-      <p className="flex-none border-t border-[var(--line)] px-3 py-2 t-small text-[var(--ink-muted)]">Press Escape or Back to conversion to return. Your results stay in the workspace.</p>
+      <p className="flex-none border-t border-[var(--line)] px-3 py-2 t-small text-[var(--ink-muted)]">Press Escape or {backLabel} to return. Your results stay in the workspace.</p>
     </dialog>
   );
 }

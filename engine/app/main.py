@@ -18,7 +18,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import (capabilities, config, converters, db, detect, downloader, engines,
+from . import (capabilities, compress, config, converters, db, detect, downloader, engines,
                formats, installer, jobs, packs, rates, registry)
 from .errors import ConversionError
 
@@ -741,6 +741,42 @@ async def create_job(payload: dict = Body(...)) -> dict:
     return job.to_dict()
 
 
+# ---------------------------------------------------------------- compression
+
+
+@app.get("/api/compress")
+async def compress_overview() -> dict:
+    return compress.overview()
+
+
+async def _compress_inputs(payload: dict) -> list[registry.InputFile]:
+    ids = payload.get("fileIds")
+    if not isinstance(ids, list) or not ids:
+        raise _fail(400, "no_inputs", "No videos were selected",
+                    "Compression needs at least one video.", ["Add a video first."])
+    return await jobs._resolve_inputs(list(dict.fromkeys(map(str, ids))))
+
+
+@app.post("/api/compress/plan")
+async def compress_plan(payload: dict = Body(...)) -> dict:
+    return {"files": await compress.plan_batch(await _compress_inputs(payload), payload)}
+
+
+@app.post("/api/compress")
+async def compress_start(payload: dict = Body(...)) -> dict:
+    """Start on the files that need it. The rest of the batch, already small enough
+    or unreadable, is left out rather than turned into failures."""
+    items = await _compress_inputs(payload)
+    ready = compress.ready_ids(await compress.plan_batch(items, payload))
+    job = await jobs.create(
+        file_ids=ready, target="mp4",
+        options=compress.parse_request(payload).to_options(),
+        pinned_route=compress.route_for([i for i in items if i.id in ready]),
+    )
+    await jobs.start(job)
+    return job.to_dict()
+
+
 @app.get("/api/jobs/{job_id}")
 async def job_state(job_id: str) -> dict:
     job = jobs.get(job_id)
@@ -1020,6 +1056,11 @@ async def rerun(job_id: str, payload: dict = Body(default={})) -> dict:
                 "and will be applied.",
             ],
         )
+    if compress.is_compression(record["route"]):
+        # Looked up by format this would become an ordinary MP4 conversion, and
+        # quietly ignore the size limit it was run with.
+        return await compress_start(
+            {**record["options"], **payload.get("options", {}), "fileIds": file_ids})
     job = await jobs.create(
         file_ids=file_ids,
         target=payload.get("target") or record["target"],

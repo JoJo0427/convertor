@@ -902,3 +902,15 @@ footer remained inside the viewport.
 Verified WAV→MP3 playback, Back and Escape; MOV→MP4 decoded at 320×240 with
 readyState 4 and returned to the same results. Automated checks: `cd web && npm test`
 and `desktop/runtime/bin/python3 tests/test_preview_metadata.py`.
+
+## Compress (2026-12-31)
+
+Automated: `desktop/runtime/bin/python3 tests/test_compress.py` (real encodes, about
+a minute) and `cd web && npm test`. By hand:
+
+- Mix a large video, one already under the limit and one with the same name as another. The small one is left alone, and the two namesakes produce two files.
+- With several videos, `ps -Ao nice,rss,comm | grep ffmpeg` never shows more encoders than the page says run at once, and all of them are niced.
+- Cancel during an H.265 encode: it stops within about a second, no `ffmpeg` is left behind, and no partial file remains.
+- Leave the page during a run and come back: progress, list and settings are still there.
+- Run a compression again from History: the size limit still applies. It must not become an ordinary MP4 conversion.
+- `engine/app/compress.py` must not import `converters.media` at module level. It would load before FFmpeg is probed, and every media conversion would report no encoders.
